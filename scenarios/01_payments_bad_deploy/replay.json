@@ -1,0 +1,58 @@
+[
+  {
+    "text": {
+      "severity": "SEV1",
+      "service": "payments-api",
+      "category": "deployment_regression",
+      "summary": "Severe 5xx spike on payments-api immediately following deployment v2.14.0.",
+      "hypotheses": [
+        "Regression introduced in deployment v2.14.0",
+        "Downstream payment processor timeout misconfiguration"
+      ]
+    },
+    "input_tokens": 180,
+    "output_tokens": 95
+  },
+  {
+    "tool_calls": [
+      {"name": "get_service_metrics", "args": {"service": "payments-api", "window_minutes": 15}},
+      {"name": "get_recent_deployments", "args": {"service": "payments-api", "limit": 5}},
+      {"name": "search_tickets", "args": {"query": "payments-api 502 spike", "service": "payments-api"}},
+      {"name": "search_runbooks", "args": {"query": "payments-api 5xx bad gateway deployment rollback", "service": "payments-api"}},
+      {"name": "recall_past_incidents", "args": {"query": "payments-api 502 Stripe timeout regression"}}
+    ],
+    "input_tokens": 260,
+    "output_tokens": 85
+  },
+  {
+    "text": {
+      "root_cause": "Deployment v2.14.0 introduced a regression causing 18.4% 5xx errors and 2450ms p99 latency on payments-api.",
+      "confidence": 0.94,
+      "evidence": [
+        "Error rate jumped from 0.2% baseline to 18.4%",
+        "Release v2.14.0 was deployed 5 minutes before alert",
+        "Previous known-good revision is v2.13.9"
+      ],
+      "citations": [],
+      "tools_used": ["get_service_metrics", "get_recent_deployments", "search_tickets"]
+    },
+    "input_tokens": 410,
+    "output_tokens": 140
+  },
+  {
+    "text": {
+      "summary": "Roll back payments-api to known-good revision v2.13.9.",
+      "actions": [
+        {
+          "action_type": "rollback_deployment",
+          "target_service": "payments-api",
+          "parameters": {"target_revision": "v2.13.9"},
+          "rationale": "Revert v2.14.0 regression responsible for 18.4% 5xx error spike."
+        }
+      ],
+      "rollback_notes": "Re-deploy v2.14.0 only after fixing timeout regression in staging."
+    },
+    "input_tokens": 350,
+    "output_tokens": 120
+  }
+]

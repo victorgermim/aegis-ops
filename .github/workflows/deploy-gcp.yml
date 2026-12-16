@@ -1,0 +1,63 @@
+name: Deploy to GCP (Cloud Run via WIF)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target deployment environment"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-and-deploy:
+    name: Build Containers & Deploy via Terraform
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      GCP_REGION: us-central1
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Authenticate to GCP via Workload Identity Federation (no JSON key)
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud SDK
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2
+
+      - name: Configure Artifact Registry Docker auth
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push api-service & agent-worker images
+        run: |
+          REGISTRY="${GCP_REGION}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/aegis-ops"
+          TAG="${GITHUB_SHA::12}"
+          docker build -f services/api_service/Dockerfile -t "${REGISTRY}/api-service:${TAG}" .
+          docker build -f services/agent_worker/Dockerfile -t "${REGISTRY}/agent-worker:${TAG}" .
+          docker push "${REGISTRY}/api-service:${TAG}"
+          docker push "${REGISTRY}/agent-worker:${TAG}"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+
+      - name: Terraform init & apply
+        working-directory: infra/terraform
+        run: |
+          REGISTRY="${GCP_REGION}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/aegis-ops"
+          TAG="${GITHUB_SHA::12}"
+          terraform init
+          terraform apply -auto-approve \
+            -var="project_id=${{ secrets.GCP_PROJECT_ID }}" \
+            -var="api_image=${REGISTRY}/api-service:${TAG}" \
+            -var="worker_image=${REGISTRY}/agent-worker:${TAG}"

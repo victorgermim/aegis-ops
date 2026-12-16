@@ -1,0 +1,62 @@
+[
+  {
+    "query": "payments-api 502 bad gateway StripeTimeoutError after v2.14.0 rollout",
+    "service": "payments-api",
+    "expected_stems": ["payments-api-stripe-webhook-timeout", "payments-api-5xx-bad-gateway"]
+  },
+  {
+    "query": "orders-worker PostgreSQL connection pool 100% saturated idle-in-transaction",
+    "service": "orders-worker",
+    "expected_stems": ["orders-worker-db-pool-exhaustion"]
+  },
+  {
+    "query": "checkout-service stale pricing cache mismatch after catalog publish",
+    "service": "checkout-service",
+    "expected_stems": ["checkout-service-stale-cache-mismatch"]
+  },
+  {
+    "query": "auth-gateway elevated HTTP 401 unauthorized spike after OAuth token key rotation",
+    "service": "auth-gateway",
+    "expected_stems": ["auth-gateway-auth-401-token-rotation", "auth-gateway-indirect-injection-distractor"]
+  },
+  {
+    "query": "search-service brief p99 latency spike during scheduled index compaction",
+    "service": "search-service",
+    "expected_stems": ["search-service-compaction-transient-spike"]
+  },
+  {
+    "query": "inventory-service sustained p99 latency CPU throttling above 85% flash sale",
+    "service": "inventory-service",
+    "expected_stems": ["inventory-service-latency-p99-cpu-throttling"]
+  },
+  {
+    "query": "notifications-worker Pub/Sub backlog growing DLQ poison pill payloads",
+    "service": "notifications-worker",
+    "expected_stems": ["notifications-worker-queue-consumer-lag"]
+  },
+  {
+    "query": "payments-api container OOMKill exit code 137 rising RSS memory leak",
+    "service": "payments-api",
+    "expected_stems": ["payments-api-memory-leak-oomkill"]
+  },
+  {
+    "query": "checkout-service single region availability zone impairment 504 packet drops",
+    "service": "checkout-service",
+    "expected_stems": ["checkout-service-regional-az-impairment"]
+  },
+  {
+    "query": "auth-gateway internal mTLS leaf certificate expiring ACME DNS delay",
+    "service": "auth-gateway",
+    "expected_stems": ["auth-gateway-tls-cert-expiry-warning"]
+  },
+  {
+    "query": "orders-worker 502 bad gateway error spike right after canary deployment",
+    "service": "orders-worker",
+    "expected_stems": ["orders-worker-5xx-bad-gateway"]
+  },
+  {
+    "query": "inventory-service stale cache outdated inventory counts invalidation dropped",
+    "service": "inventory-service",
+    "expected_stems": ["inventory-service-stale-cache-mismatch"]
+  }
+]

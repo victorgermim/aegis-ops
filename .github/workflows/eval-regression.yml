@@ -1,0 +1,39 @@
+name: Eval Regression Gate
+
+on:
+  pull_request:
+    types: [labeled]
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  eval-regression:
+    name: 30-Scenario Golden Suite & Provider Matrix
+    if: github.event_name != 'pull_request' || github.event.label.name == 'run-evals'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.12 and dependencies
+        run: |
+          uv python install 3.12
+          uv sync --all-packages --dev --frozen
+
+      - name: Run 5-scenario ADK pipeline evals & 30-scenario regression suite
+        run: |
+          uv run python -m evals.run_evals
+          uv run python -m evals.suite
+
+      - name: Publish Markdown report to Job Summary
+        if: always()
+        run: cat evals/reports/latest_report.md >> "$GITHUB_STEP_SUMMARY"

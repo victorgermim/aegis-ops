@@ -1,0 +1,187 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: aegis-postgres
+    environment:
+      POSTGRES_USER: aegis
+      POSTGRES_PASSWORD: aegis_dev_password
+      POSTGRES_DB: aegis_ops
+    ports:
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init_postgres.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aegis -d aegis_ops"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: aegis-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pubsub-emulator:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    container_name: aegis-pubsub-emulator
+    command:
+      - gcloud
+      - beta
+      - emulators
+      - pubsub
+      - start
+      - --host-port=0.0.0.0:8085
+      - --project=aegis-ops-local
+    ports:
+      - "8085:8085"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8085 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  pubsub-init:
+    image: curlimages/curl:8.11.1
+    container_name: aegis-pubsub-init
+    depends_on:
+      pubsub-emulator:
+        condition: service_healthy
+    environment:
+      PUBSUB_EMULATOR_HOST: pubsub-emulator:8085
+      GCP_PROJECT_ID: aegis-ops-local
+      WORKER_BASE_URL: ${WORKER_BASE_URL:-http://agent-worker:8001}
+    volumes:
+      - ./scripts/init_pubsub.sh:/init_pubsub.sh:ro
+    entrypoint: ["/bin/sh", "/init_pubsub.sh"]
+    restart: "no"
+
+  firestore-emulator:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    container_name: aegis-firestore-emulator
+    command:
+      - gcloud
+      - beta
+      - emulators
+      - firestore
+      - start
+      - --host-port=0.0.0.0:8086
+    ports:
+      - "8086:8086"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8086 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  fake-gcs:
+    image: fsouza/fake-gcs-server:latest
+    container_name: aegis-fake-gcs
+    command:
+      - -scheme
+      - http
+      - -port
+      - "4443"
+      - -public-host
+      - localhost:4443
+    ports:
+      - "4443:4443"
+    volumes:
+      - gcs_data:/storage
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4443/storage/v1/b || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  phoenix:
+    image: arizephoenix/phoenix:latest
+    container_name: aegis-phoenix
+    ports:
+      - "6006:6006"
+      - "4317:4317"
+    environment:
+      PHOENIX_WORKING_DIR: /phoenix-data
+    volumes:
+      - phoenix_data:/phoenix-data
+    healthcheck:
+      test: ["CMD", "/usr/bin/python3.13", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:6006/healthz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  api-service:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: services/api_service/Dockerfile
+    container_name: aegis-api-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      pubsub-emulator:
+        condition: service_healthy
+    environment:
+      APP_ENV: local
+      DATABASE_URL: postgresql+asyncpg://aegis:aegis_dev_password@postgres:5432/aegis_ops
+      REDIS_URL: redis://redis:6379/0
+      PUBSUB_EMULATOR_HOST: pubsub-emulator:8085
+      GCP_PROJECT_ID: aegis-ops-local
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://phoenix:4317
+      OTEL_ENABLED: "true"
+    ports:
+      - "8000:8000"
+    command: >
+      sh -c "alembic upgrade head && uvicorn aegis_api.main:app --host 0.0.0.0 --port 8000"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')\" || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  agent-worker:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: services/agent_worker/Dockerfile
+    container_name: aegis-agent-worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      pubsub-emulator:
+        condition: service_healthy
+      firestore-emulator:
+        condition: service_healthy
+    environment:
+      APP_ENV: local
+      LLM_MODE: replay
+      DATABASE_URL: postgresql+asyncpg://aegis:aegis_dev_password@postgres:5432/aegis_ops
+      REDIS_URL: redis://redis:6379/0
+      PUBSUB_EMULATOR_HOST: pubsub-emulator:8085
+      FIRESTORE_EMULATOR_HOST: firestore-emulator:8086
+      STORAGE_EMULATOR_HOST: http://fake-gcs:4443
+      GCP_PROJECT_ID: aegis-ops-local
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://phoenix:4317
+      OTEL_ENABLED: "true"
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8001/readyz')\" || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  postgres_data:
+  gcs_data:
+  phoenix_data:

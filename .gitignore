@@ -66,3 +66,6 @@ logs/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local planning notes (keep public roadmap in docs/roadmap.md)
+implementation_plan.md

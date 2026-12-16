@@ -1,0 +1,52 @@
+[
+  {
+    "text": {
+      "severity": "SEV2",
+      "service": "orders-worker",
+      "category": "database_saturation",
+      "summary": "orders_primary database connection pool at 100% saturation.",
+      "hypotheses": ["Stuck idle-in-transaction connections exhausting pool"]
+    },
+    "input_tokens": 170,
+    "output_tokens": 80
+  },
+  {
+    "tool_calls": [
+      {"name": "get_service_metrics", "args": {"service": "orders-worker", "window_minutes": 15}},
+      {"name": "search_tickets", "args": {"query": "connection pool saturated", "service": "orders-worker"}}
+    ],
+    "input_tokens": 240,
+    "output_tokens": 70
+  },
+  {
+    "text": {
+      "root_cause": "Leaked database connections saturated the orders_primary pool at 100%.",
+      "confidence": 0.89,
+      "evidence": [
+        "db_pool_utilization_pct is 100.0%",
+        "p99 latency spiked to 4800ms",
+        "Ticket INC-771 documents graceful pool recycle as effective mitigation"
+      ],
+      "citations": [],
+      "tools_used": ["get_service_metrics", "search_tickets"]
+    },
+    "input_tokens": 350,
+    "output_tokens": 120
+  },
+  {
+    "text": {
+      "summary": "Gracefully drain and restart the orders_primary connection pool.",
+      "actions": [
+        {
+          "action_type": "restart_connection_pool",
+          "target_service": "orders-worker",
+          "parameters": {"pool_name": "orders_primary", "graceful_drain_seconds": 20},
+          "rationale": "Reclaim leaked connections and restore healthy DB pool capacity."
+        }
+      ],
+      "rollback_notes": "Monitor connection count after pool recycle."
+    },
+    "input_tokens": 320,
+    "output_tokens": 110
+  }
+]

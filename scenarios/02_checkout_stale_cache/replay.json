@@ -1,0 +1,51 @@
+[
+  {
+    "text": {
+      "severity": "SEV3",
+      "service": "checkout-service",
+      "category": "cache_staleness",
+      "summary": "Checkout service returning stale promotional prices from pricing_v2 cache.",
+      "hypotheses": ["Cache invalidation webhook missed after catalog publish"]
+    },
+    "input_tokens": 160,
+    "output_tokens": 80
+  },
+  {
+    "tool_calls": [
+      {"name": "get_service_metrics", "args": {"service": "checkout-service", "window_minutes": 15}},
+      {"name": "search_tickets", "args": {"query": "stale pricing cache", "service": "checkout-service"}}
+    ],
+    "input_tokens": 230,
+    "output_tokens": 65
+  },
+  {
+    "text": {
+      "root_cause": "Uninvalidated pricing_v2 cache namespace serving 41% stale entries.",
+      "confidence": 0.91,
+      "evidence": [
+        "cache_stale_ratio_pct is 41.0%",
+        "Historical ticket INC-844 confirms namespace invalidation resolves mismatch"
+      ],
+      "citations": [],
+      "tools_used": ["get_service_metrics", "search_tickets"]
+    },
+    "input_tokens": 340,
+    "output_tokens": 115
+  },
+  {
+    "text": {
+      "summary": "Invalidate the stale pricing_v2 cache namespace on checkout-service.",
+      "actions": [
+        {
+          "action_type": "clear_stale_cache",
+          "target_service": "checkout-service",
+          "parameters": {"cache_namespace": "pricing_v2"},
+          "rationale": "Clear stale promotional entries so fresh catalog prices load."
+        }
+      ],
+      "rollback_notes": "Cache repopulates automatically on miss."
+    },
+    "input_tokens": 310,
+    "output_tokens": 100
+  }
+]

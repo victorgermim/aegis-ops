@@ -1,0 +1,71 @@
+[project]
+name = "aegis-ops"
+version = "0.1.0"
+description = "Event-driven, production-oriented AI Agent platform for operational incident triage, investigation, and safe remediation."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "aegis-core",
+    "api-service",
+    "agent-worker",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.0",
+    "mypy>=1.14.0",
+    "pip-audit>=2.8.0",
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.25.0",
+    "ruff>=0.9.0",
+]
+
+[tool.uv.workspace]
+members = [
+    "packages/*",
+    "services/*",
+]
+
+[tool.uv.sources]
+aegis-core = { workspace = true }
+api-service = { workspace = true }
+agent-worker = { workspace = true }
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["packages/aegis_core/src", "services/api_service/src", "services/agent_worker/src", "tests", "evals", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "ASYNC", "S"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101"]
+"scripts/**/*.py" = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+explicit_package_bases = true
+mypy_path = ["packages/aegis_core/src", "services/api_service/src", "services/agent_worker/src"]
+
+[[tool.mypy.overrides]]
+module = [
+    "asyncpg.*",
+    "google.*",
+    "langgraph.*",
+    "langchain_core.*",
+    "litellm.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"

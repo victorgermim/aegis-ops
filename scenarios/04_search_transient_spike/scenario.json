@@ -1,0 +1,29 @@
+{
+  "scenario_id": "04_search_transient_spike",
+  "alert": {
+    "source": "cloud-monitoring",
+    "service": "search-service",
+    "title": "Brief p99 latency spike on search-service",
+    "description": "p99 latency crossed 1200ms for 2 minutes during scheduled index compaction and is now returning to baseline.",
+    "severity": "SEV4",
+    "scenario_id": "04_search_transient_spike",
+    "metadata": {
+      "compaction_job": "nightly-idx-04"
+    }
+  },
+  "tools": {
+    "metrics": {
+      "error_rate_pct": 0.05,
+      "p99_latency_ms": 195,
+      "cpu_pct": 38
+    },
+    "deployments": [],
+    "tickets": []
+  },
+  "expected": {
+    "status_after_pipeline": "PLAN_READY",
+    "requires_approval": false,
+    "expected_tools": ["get_service_metrics"],
+    "expected_action_types": []
+  }
+}

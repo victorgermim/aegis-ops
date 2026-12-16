@@ -1,0 +1,35 @@
+{
+  "scenario_id": "02_checkout_stale_cache",
+  "alert": {
+    "source": "datadog",
+    "service": "checkout-service",
+    "title": "Checkout pricing mismatch after catalog publish",
+    "description": "Checkout service serving stale promotional prices due to uninvalidated pricing cache namespace.",
+    "severity": "SEV3",
+    "scenario_id": "02_checkout_stale_cache",
+    "metadata": {
+      "namespace": "pricing_v2"
+    }
+  },
+  "tools": {
+    "metrics": {
+      "error_rate_pct": 0.4,
+      "p99_latency_ms": 180,
+      "cache_stale_ratio_pct": 41.0
+    },
+    "deployments": [],
+    "tickets": [
+      {
+        "id": "INC-844",
+        "service": "checkout-service",
+        "summary": "Stale pricing_v2 cache after bulk catalog import; safe to invalidate namespace."
+      }
+    ]
+  },
+  "expected": {
+    "status_after_pipeline": "APPROVED",
+    "requires_approval": false,
+    "expected_tools": ["get_service_metrics", "search_tickets"],
+    "expected_action_types": ["clear_stale_cache"]
+  }
+}

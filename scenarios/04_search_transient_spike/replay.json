@@ -1,0 +1,43 @@
+[
+  {
+    "text": {
+      "severity": "SEV4",
+      "service": "search-service",
+      "category": "transient_latency",
+      "summary": "Brief p99 latency spike on search-service coinciding with scheduled compaction.",
+      "hypotheses": ["Scheduled index compaction caused temporary I/O contention"]
+    },
+    "input_tokens": 150,
+    "output_tokens": 75
+  },
+  {
+    "tool_calls": [
+      {"name": "get_service_metrics", "args": {"service": "search-service", "window_minutes": 15}}
+    ],
+    "input_tokens": 210,
+    "output_tokens": 45
+  },
+  {
+    "text": {
+      "root_cause": "Scheduled index compaction caused transient latency; metrics have already normalized.",
+      "confidence": 0.93,
+      "evidence": [
+        "Current error_rate_pct is 0.05%",
+        "Current p99_latency_ms is 195ms (healthy baseline)"
+      ],
+      "citations": [],
+      "tools_used": ["get_service_metrics"]
+    },
+    "input_tokens": 290,
+    "output_tokens": 100
+  },
+  {
+    "text": {
+      "summary": "No remediation action required; service recovered naturally.",
+      "actions": [],
+      "rollback_notes": "N/A"
+    },
+    "input_tokens": 250,
+    "output_tokens": 55
+  }
+]

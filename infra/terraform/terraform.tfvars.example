@@ -1,0 +1,10 @@
+project_id              = "your-gcp-project-id"
+billing_account_id      = "012345-6789AB-CDEF01"
+region                  = "us-central1"
+monthly_budget_usd      = 25
+api_image               = "us-central1-docker.pkg.dev/your-gcp-project-id/aegis-ops/api-service:latest"
+worker_image            = "us-central1-docker.pkg.dev/your-gcp-project-id/aegis-ops/agent-worker:latest"
+gemini_model            = "gemini-3.8-flash"
+gemini_embedding_model  = "gemini-embedding-001"
+azure_openai_base_url   = "https://your-resource.openai.azure.com/openai/v1/"
+azure_openai_deployment = "gpt-5.4-mini"

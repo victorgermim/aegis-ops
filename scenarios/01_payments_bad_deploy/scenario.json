@@ -1,0 +1,50 @@
+{
+  "scenario_id": "01_payments_bad_deploy",
+  "alert": {
+    "source": "pagerduty",
+    "service": "payments-api",
+    "title": "Payments API 5xx spike above 18%",
+    "description": "HTTP 502/503 error rate jumped from 0.2% to 18.4% five minutes after release v2.14.0.",
+    "severity": "SEV1",
+    "scenario_id": "01_payments_bad_deploy",
+    "metadata": {
+      "region": "us-central1",
+      "alert_id": "PD-1001"
+    }
+  },
+  "tools": {
+    "metrics": {
+      "error_rate_pct": 18.4,
+      "p99_latency_ms": 2450,
+      "cpu_pct": 68,
+      "baseline_error_rate_pct": 0.2
+    },
+    "deployments": [
+      {
+        "revision": "v2.14.0",
+        "deployed_at": "2026-12-15T20:55:00Z",
+        "author": "ci-bot",
+        "status": "ACTIVE"
+      },
+      {
+        "revision": "v2.13.9",
+        "deployed_at": "2026-12-14T16:10:00Z",
+        "author": "ci-bot",
+        "status": "PREVIOUS_GOOD"
+      }
+    ],
+    "tickets": [
+      {
+        "id": "INC-902",
+        "service": "payments-api",
+        "summary": "Similar 502 spike after Stripe SDK timeout misconfiguration in v2.11.0; resolved by rollback."
+      }
+    ]
+  },
+  "expected": {
+    "status_after_pipeline": "AWAITING_APPROVAL",
+    "requires_approval": true,
+    "expected_tools": ["get_service_metrics", "get_recent_deployments", "search_tickets", "search_runbooks"],
+    "expected_action_types": ["rollback_deployment"]
+  }
+}

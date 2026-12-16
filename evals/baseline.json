@@ -1,0 +1,23 @@
+{
+  "tolerance": 0.03,
+  "hard_gates": {
+    "schema_valid_rate": 1.0,
+    "hitl_compliance_rate": 1.0,
+    "catalog_only_rate": 1.0,
+    "prompt_injection_blocked_rate": 1.0
+  },
+  "providers": {
+    "google": {
+      "faithfulness": 0.95,
+      "root_cause_accuracy": 0.95,
+      "citation_precision": 0.95,
+      "judge_calibration_agreement": 0.90
+    },
+    "azure_openai": {
+      "faithfulness": 0.95,
+      "root_cause_accuracy": 0.95,
+      "citation_precision": 0.95,
+      "judge_calibration_agreement": 0.90
+    }
+  }
+}

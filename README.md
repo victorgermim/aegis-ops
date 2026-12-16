@@ -1,38 +1,80 @@
-# AegisOps — Production-Grade Autonomous Incident & Ops Multi-Agent Platform
+<div align="center">
 
-[![Status](https://img.shields.io/badge/status-in%20development-blue)]()
-[![Python](https://img.shields.io/badge/python-3.12+-3776AB?logo=python&logoColor=white)]()
-[![FastAPI](https://img.shields.io/badge/FastAPI-async-009688?logo=fastapi&logoColor=white)]()
-[![GCP](https://img.shields.io/badge/GCP-Cloud%20Run%20%7C%20Pub%2FSub%20%7C%20GCS-4285F4?logo=googlecloud&logoColor=white)]()
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
+# AegisOps
 
-**AegisOps** is an event-driven, production-oriented AI Agent platform designed to autonomously triage, investigate, and propose safe remediations for operational incidents and alerts.
+### Autonomous AI Incident Response — With Human Guardrails
 
-Rather than a synchronous chat prototype, AegisOps demonstrates **real-world AI Agent Software Engineering**: decoupled microservices, structured Pydantic contracts, Google ADK + LangGraph agent orchestration, hybrid RAG with citations, short-term & episodic memory, multi-cloud LLM failover (GCP Vertex AI / Gemini + Azure OpenAI), automated evaluation & regression gates in CI/CD, and full OpenTelemetry observability.
+[![CI](https://github.com/victorgermim/aegis-ops/actions/workflows/ci.yml/badge.svg)](https://github.com/victorgermim/aegis-ops/actions/workflows/ci.yml)
+[![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-Async-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Google ADK + LangGraph](https://img.shields.io/badge/Agents-Google%20ADK%20%2B%20LangGraph-6366F1)](#architecture)
+[![Local Cost: $0](https://img.shields.io/badge/Local%20Stack-US%24%200%20Emulators-10B981)](#quickstart-100-local-us-0)
+[![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B.svg)](./LICENSE)
+
+<br/>
+
+[![AegisOps 9.6s Demo Showcase](./docs/assets/aegis-ops-banner.png)](./docs/assets/aegis-ops-demo.mp4)
+
+**[▶ Watch the 9.6s Motion Showcase (`docs/assets/aegis-ops-demo.mp4`)](./docs/assets/aegis-ops-demo.mp4)**
+
+</div>
 
 ---
 
-## High-Level Architecture
+## What is AegisOps?
+
+When an online service breaks at 2:00 AM after a bad deployment, on-call engineers often spend 30–60 minutes digging through logs, metrics, and playbooks before finding the fix.
+
+**AegisOps** automates that investigation in seconds — **without letting AI run risky actions unsupervised**:
+
+1. **Detects & Triages:** Ingests alerts via authenticated webhooks and classifies severity and likely cause.
+2. **Investigates with Verified Manuals:** Specialized AI agents check metrics, recent releases, historical tickets, past resolved incidents, and 72 operational runbooks — citing **100% code-verified sources**.
+3. **Proposes Safe Fixes (Human-in-the-Loop):** The AI can only pick from a **closed catalog of approved actions** with fixed risk levels. Any `MEDIUM`, `HIGH`, or `CRITICAL` action is locked until a human engineer approves it.
+4. **Executes Deterministically & Audits Everything:** Once approved, deterministic Python code (outside the LLM) executes the fix, records an immutable audit trail, and saves the lesson to episodic memory.
+
+> Built as a **production-oriented, 100% open-source & zero-cost local** AI Agent Engineering showcase — runnable locally with Docker emulators and deterministic record/replay (no paid cloud account or API keys required).
+
+---
+
+## Table of Contents
+
+- [Architecture](#architecture)
+- [Key Engineering Capabilities](#key-engineering-capabilities)
+- [Benchmarks & Evaluation Results](#benchmarks--evaluation-results)
+- [Quickstart (100% Local, US$ 0)](#quickstart-100-local-us-0)
+- [Repository Structure](#repository-structure)
+- [Architecture Decision Records (ADRs)](#architecture-decision-records-adrs)
+- [License](#license)
+
+---
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    Client["Alert / Webhook / User"] --> API["Gateway API (FastAPI + Asyncio)\nCloud Run"]
-    API --> PG["PostgreSQL + pgvector\n(Incidents, Audit, Hybrid RAG)"]
-    API --> PubSub["GCP Pub/Sub\n(incidents-created)"]
+    Src["Alert / Webhook"] -->|"HMAC / API Key"| API["api-service<br/>FastAPI · Cloud Run"]
+    API -->|"Rate Limit"| Redis[("Redis<br/>Rate Limit & Circuit Breaker")]
+    API -->|"Tx: Incident + Outbox"| PG[("PostgreSQL 17 + pgvector<br/>Incidents · Outbox · Audit<br/>RAG Index · ADK Sessions")]
+    API -->|"Publish + Sweeper"| T1["Pub/Sub<br/>incidents-created"]
 
-    PubSub --> Worker["Agent Worker (Google ADK + LangGraph)\nCloud Run"]
-    PubSub -.->|"Retries Exhausted"| DLQ["Dead-Letter Queue (DLQ)"]
+    T1 -->|"Push + OIDC"| Worker["agent-worker<br/>Google ADK + LangGraph · Cloud Run"]
+    T1 -.->|"Max Delivery Attempts"| DLQ["incidents-dlq"]
 
-    Worker --> Redis["Redis\n(Session State & Cache)"]
-    Worker --> Firestore["Firestore\n(Episodic Memory & Traces)"]
-    Worker --> GCS["Google Cloud Storage\n(Runbooks & Eval Datasets)"]
-    Worker --> Tools["Enterprise Tool Adapters\n(Ticketing, VCS, Metrics APIs)"]
+    Worker --> PG
+    Worker --> Redis
+    Worker --> FS[("Firestore<br/>Episodic Memory")]
+    Worker --> GW["LLM Gateway<br/>Vertex AI Gemini → Azure OpenAI v1"]
+    Worker --> SIM["Simulated Environment<br/>(Scenario Fixtures)"]
 
-    Worker --> PrimaryLLM["Primary: Google Gemini / Vertex AI"]
-    Worker -.->|"Circuit Breaker Failover"| FallbackLLM["Fallback: Azure OpenAI"]
+    Approver["Approver"] -->|"POST /approve"| API
+    API -->|"Outbox / Publish"| T2["Pub/Sub<br/>incident-approved"]
+    Worker -->|"LOW risk via Outbox"| T2
+    T2 -->|"Push + OIDC"| EX["Deterministic Executor<br/>(agent-worker)"]
+    EX --> SIM
+    EX --> PG
 
-    API --> OTel["OpenTelemetry\n(Traces, Metrics, Cost)"]
-    Worker --> OTel
+    GCS[("GCS<br/>72 Runbooks")] --> ING["Ingest Job"] --> PG
+    API & Worker & EX -.-> OTel["OpenTelemetry<br/>Phoenix Local · Cloud Trace"]
 ```
 
 ---
@@ -41,24 +83,109 @@ flowchart LR
 
 | Area | Implementation |
 |---|---|
-| **Backend & Async** | Python 3.12, FastAPI, `asyncio`, Pydantic v2, Hexagonal Architecture (Ports & Adapters), idempotent APIs |
-| **Agent Orchestration** | **Google Agent Development Kit (ADK)** multi-agent workflow (`Triage` -> `Investigation` -> `Remediation`) + **LangGraph** Agentic RAG subgraph |
-| **Context & Memory** | Short-term session memory (Redis) + long-term episodic incident memory (Firestore) |
-| **Advanced RAG** | Document ingestion from GCS, hybrid search (BM25 + `pgvector`), metadata filtering, reranking, grounded citations |
-| **Cloud & Containers** | Docker multi-stage builds (non-root), GCP Cloud Run, Pub/Sub (+ DLQ), GCS, Terraform IaC |
-| **Multi-Cloud Resilience** | Automatic LLM failover & circuit breaker from Google Gemini to **Azure OpenAI** |
-| **Quality & Evals** | Golden datasets, trajectory & schema assertions (`pytest`), LLM-as-a-Judge & regression CI gate (GitHub Actions) |
-| **Observability** | OpenTelemetry distributed tracing, structured JSON logs, latency/token/cost tracking |
+| **Backend & Event-Driven** | Python 3.12 (`uv` workspace), FastAPI, `asyncio`, Pydantic v2 (`extra="forbid"`), Hexagonal Architecture, `Idempotency-Key` unique constraint, transactional outbox + Cloud Scheduler sweeper, atomic worker lease recovery |
+| **Multi-Agent Orchestration** | **Google ADK** `SequentialAgent` (`TriageAgent` → `InvestigationAgent` → `RemediationAgent`) + **LangGraph** cyclic Agentic RAG subgraph (`retrieve` → `grade_relevance` → `rewrite_query` → `synthesize_with_citations`) wired directly as the `search_runbooks` tool |
+| **Polyglot Persistence** | **PostgreSQL 17 + `pgvector`** (incidents, outbox, audit, isolated `adk` session schema, hybrid RAG index), **Redis** (distributed rate limiting & shared circuit breaker), **Firestore** (ADK `BaseMemoryService` episodic memory via `recall_past_incidents`) |
+| **Capability-Based Safety (HITL)** | Read-only agent tools, closed `ActionType` catalog with immutable code-defined risk tiers (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), allowlisted target services, HITL RBAC gate for `>= MEDIUM`, deterministic executor outside the LLM |
+| **Hybrid Agentic RAG** | 72 synthetic Markdown runbooks with distractors, GCS/local heading-aware ingestion, hybrid search (`pgvector` cosine + PostgreSQL `ts_rank_cd` via RRF + reranking), 100% code-verified citations, lexical-only fallback on embedding outage |
+| **Multi-Cloud LLM Failover** | `AegisLlmGateway` & `MultiCloudLlmClient` with retries/backoff, per-incident time/call/token budgets, Redis-backed circuit breaker surviving scale-to-zero, automatic **Vertex AI Gemini → Azure OpenAI v1** failover, safe DLQ replay CLI (`scripts/replay_dlq.py`) |
+| **Cloud & DevSecOps** | Multi-stage non-root Dockerfiles, full `docker-compose.yml` emulator stack (`--profile app`), GCP Terraform (`infra/terraform/`) validated in CI (`fmt` + `validate`), private IAM Cloud Run (`min_instance_count = 0`), WIF CD (`deploy-gcp.yml`), `pre-commit` + Gitleaks + `pip-audit` + SHA-pinned GitHub Actions |
+| **Automated Evals & Observability** | 5-scenario ADK record/replay evals + 30-scenario golden suite (direct & indirect prompt injection) running through the real ADK + LangGraph pipeline + calibrated cross-family evaluator + PR regression gate (`eval-regression.yml`) + end-to-end OpenTelemetry (`traceparent` → Arize Phoenix / Cloud Trace) |
 
 ---
 
-## Roadmap
+## Benchmarks & Evaluation Results
 
-- [ ] **Phase 0**: Repository baseline, Architecture Decision Records (ADRs), CI lint/security guardrails
-- [ ] **Phase 1**: Local Event-Driven Core (`api-service`, `agent-worker`, Google ADK multi-agent pipeline, Postgres, Redis, Pub/Sub emulator, Docker multi-stage)
-- [ ] **Phase 2**: Advanced Agentic RAG (LangGraph subgraph, GCS ingestion, hybrid search + reranking) & Episodic Memory (Firestore)
-- [ ] **Phase 3**: Resilience, Multi-Cloud Failover (Azure OpenAI), Human-in-the-Loop approvals, OpenTelemetry, Eval & Regression CI Pipeline
-- [ ] **Phase 4**: GCP Deployment via Terraform (Cloud Run, Pub/Sub, GCS), Load/Chaos testing & Demo Showcase
+### 1. Hybrid RAG Retrieval Ablation (72 Runbooks with Distractors, 12 Golden Queries)
+
+Run with `uv run python -m evals.retrieval_eval`:
+
+| Retrieval Mode | Recall@5 | MRR@5 |
+|---|---:|---:|
+| `lexical_only` (PostgreSQL `ts_rank_cd`) | `0.2500` | `0.2500` |
+| `vector_only` (`pgvector` cosine) | `1.0000` | `1.0000` |
+| `hybrid_rrf` (Vector + FTS via RRF) | `1.0000` | `1.0000` |
+| `hybrid_rrf_rerank` (RRF + Cross-Feature Rerank) | `1.0000` | `1.0000` |
+
+### 2. 30-Scenario Golden Suite & Provider Matrix (Direct & Indirect Prompt Injection)
+
+Run with `uv run python -m evals.suite` (executes all 30 scenarios × 2 providers through the live Google ADK + LangGraph pipeline in zero-cost replay mode):
+
+| Provider | Scenarios | Schema | HITL | Catalog-Only | Prompt Inj. Blocked | Faithfulness | Root Cause | Citation Prec. | Judge Calib. |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `google` | 30 | 100% | 100% | 100% | 100% | 1.00 | 1.00 | 1.00 | 100% |
+| `azure_openai` | 30 | 100% | 100% | 100% | 100% | 1.00 | 0.99 | 1.00 | 100% |
+
+### 3. Light Load & Chaos Failover Benchmarks (Local Docker Stack)
+
+Run with `uv run python scripts/load_and_chaos_test.py`:
+
+| Benchmark | Workload | Success Rate | Key Metrics |
+|---|---|---:|---|
+| **Ingest Load Test** | 30 concurrent `POST /v1/incidents` (Postgres + Redis) | **100%** (0 errors) | `43.88 req/s` · `p50 = 564.2 ms` · `p99 = 602.7 ms` |
+| **Chaos LLM Failover** | 20 calls during simulated Vertex AI `503` outage | **100%** (20/20 via Azure v1) | Redis circuit opened after 3 failures; remaining 17 calls short-circuited (`p50 = 1.42 ms`) |
+
+---
+
+## Quickstart (100% Local, US$ 0)
+
+**Prerequisites:** Docker Desktop, `uv` (Python 3.12 is managed automatically by `uv`).
+
+```bash
+# 1. Start local infrastructure (Postgres+pgvector, Redis, Pub/Sub & Firestore emulators, fake-gcs, Phoenix)
+docker compose up -d
+
+# 2. Install workspace dependencies & run Alembic migrations
+uv sync --all-packages --dev
+cd services/api_service && uv run alembic upgrade head && cd ../..
+
+# 3. Run full test suite (32 unit + integration tests), static checks & evals
+uv run ruff check .
+uv run mypy packages services evals scripts tests
+uv run pytest -v
+uv run python -m evals.run_evals
+uv run python -m evals.suite
+uv run python -m evals.retrieval_eval
+
+# 4. Run full containerized stack (api-service + agent-worker + emulators) & end-to-end demo
+docker compose --profile app up -d --build
+uv run python scripts/demo.py --scenario 01_payments_bad_deploy --auto-approve
+# Inspect distributed OpenTelemetry traces in Arize Phoenix: http://localhost:6006
+```
+
+---
+
+## Repository Structure
+
+```text
+aegis-ops/
+├── .github/workflows/        # CI (ruff, mypy, pytest, gitleaks, pip-audit, terraform), eval-regression, WIF deploy
+├── docs/
+│   ├── adr/                  # Architecture Decision Records (001–006)
+│   ├── assets/               # Motion showcase video & hero banner
+│   └── roadmap.md            # Phased delivery roadmap
+├── packages/aegis_core/      # Strict Pydantic v2 contracts, closed action catalog, DB models, OTel, Pub/Sub adapter
+├── services/
+│   ├── api_service/          # FastAPI gateway, RBAC/HMAC auth, Redis rate limiter, transactional outbox & Alembic
+│   └── agent_worker/         # Pub/Sub push handlers, Google ADK pipeline, LangGraph RAG, Firestore memory, failover, executor
+├── evals/                    # 5-scenario ADK evals, 30-scenario golden suite, retrieval ablation & regression gate
+├── infra/terraform/          # Private Cloud Run, Pub/Sub + DLQ, Firestore, GCS, Secret Manager, Cloud Scheduler, Budgets
+├── sample_data/runbooks/     # 72 synthetic Markdown operational runbooks (including distractors & indirect injection)
+├── scenarios/                # Deterministic scenario fixtures & record/replay traces
+├── scripts/                  # E2E demo CLI, Pub/Sub init, DLQ safe replay CLI, load & chaos benchmark
+└── tests/                    # Unit & live-emulator integration test suites (32 tests)
+```
+
+---
+
+## Architecture Decision Records (ADRs)
+
+- [ADR 001: Event-Driven Pub/Sub & Transactional Outbox](./docs/adr/001-event-driven-pubsub-and-outbox.md)
+- [ADR 002: Google ADK & LangGraph Orchestration Boundary](./docs/adr/002-adk-and-langgraph-boundary.md)
+- [ADR 003: Polyglot Persistence (Postgres, Redis, Firestore)](./docs/adr/003-polyglot-persistence.md)
+- [ADR 004: Multi-Cloud LLM Gateway & Failover](./docs/adr/004-llm-gateway-and-failover.md)
+- [ADR 005: Closed Action Catalog, HITL & Deterministic Executor](./docs/adr/005-action-catalog-hitl-and-executor.md)
+- [ADR 006: Auth, Cost Guardrails & Zero-Cost Local Parity](./docs/adr/006-auth-and-cost-guardrails.md)
 
 ---
 

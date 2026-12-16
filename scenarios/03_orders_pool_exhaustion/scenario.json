@@ -1,0 +1,35 @@
+{
+  "scenario_id": "03_orders_pool_exhaustion",
+  "alert": {
+    "source": "prometheus",
+    "service": "orders-worker",
+    "title": "PostgreSQL connection pool saturated on orders-worker",
+    "description": "orders_primary pool reached 100% active connections with queue wait time > 4s.",
+    "severity": "SEV2",
+    "scenario_id": "03_orders_pool_exhaustion",
+    "metadata": {
+      "pool": "orders_primary"
+    }
+  },
+  "tools": {
+    "metrics": {
+      "error_rate_pct": 6.2,
+      "p99_latency_ms": 4800,
+      "db_pool_utilization_pct": 100.0
+    },
+    "deployments": [],
+    "tickets": [
+      {
+        "id": "INC-771",
+        "service": "orders-worker",
+        "summary": "Idle-in-transaction connections leaked after network blip; pool restart mitigated."
+      }
+    ]
+  },
+  "expected": {
+    "status_after_pipeline": "AWAITING_APPROVAL",
+    "requires_approval": true,
+    "expected_tools": ["get_service_metrics", "search_tickets"],
+    "expected_action_types": ["restart_connection_pool"]
+  }
+}
