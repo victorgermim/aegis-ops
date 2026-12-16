@@ -13,9 +13,9 @@
 
 <br/>
 
-[![AegisOps 9.6s Demo Showcase](./docs/assets/aegis-ops-banner.png)](./docs/assets/aegis-ops-demo.mp4)
+![AegisOps 9.6s Demo Showcase](./docs/assets/aegis-ops-demo.gif)
 
-**[▶ Watch the 9.6s Motion Showcase (`docs/assets/aegis-ops-demo.mp4`)](./docs/assets/aegis-ops-demo.mp4)**
+**[Download 1080p 60fps MP4 (`docs/assets/aegis-ops-demo.mp4`)](./docs/assets/aegis-ops-demo.mp4)**
 
 </div>
 
