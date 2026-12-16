@@ -28,7 +28,7 @@ When an online service breaks at 2:00 AM after a bad deployment, on-call enginee
 **AegisOps** automates that investigation in seconds — **without letting AI run risky actions unsupervised**:
 
 1. **Detects & Triages:** Ingests alerts via authenticated webhooks and classifies severity and likely cause.
-2. **Investigates with Verified Manuals:** Specialized AI agents check metrics, recent releases, historical tickets, past resolved incidents, and 72 operational runbooks — citing **100% code-verified sources**.
+2. **Investigates with Verified Manuals:** Specialized AI agents check metrics, recent releases, historical tickets, past resolved incidents, and 72 operational runbooks — citing only runbook chunks that the code verifies were actually retrieved.
 3. **Proposes Safe Fixes (Human-in-the-Loop):** The AI can only pick from a **closed catalog of approved actions** with fixed risk levels. Any `MEDIUM`, `HIGH`, or `CRITICAL` action is locked until a human engineer approves it.
 4. **Executes Deterministically & Audits Everything:** Once approved, deterministic Python code (outside the LLM) executes the fix, records an immutable audit trail, and saves the lesson to episodic memory.
 
@@ -49,6 +49,8 @@ When an online service breaks at 2:00 AM after a bad deployment, on-call enginee
 ---
 
 ## Architecture
+
+> The diagram shows the **target GCP topology** (Terraform + CD workflow included and validated in CI). Today the full stack runs locally on Docker emulators; it has not yet been deployed to GCP.
 
 ```mermaid
 flowchart LR
@@ -89,32 +91,41 @@ flowchart LR
 | **Capability-Based Safety (HITL)** | Read-only agent tools, closed `ActionType` catalog with immutable code-defined risk tiers (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), allowlisted target services, HITL RBAC gate for `>= MEDIUM`, deterministic executor outside the LLM |
 | **Hybrid Agentic RAG** | 72 synthetic Markdown runbooks with distractors, GCS/local heading-aware ingestion, hybrid search (`pgvector` cosine + PostgreSQL `ts_rank_cd` via RRF + reranking), 100% code-verified citations, lexical-only fallback on embedding outage |
 | **Multi-Cloud LLM Failover** | `AegisLlmGateway` & `MultiCloudLlmClient` with retries/backoff, per-incident time/call/token budgets, Redis-backed circuit breaker surviving scale-to-zero, automatic **Vertex AI Gemini → Azure OpenAI v1** failover, safe DLQ replay CLI (`scripts/replay_dlq.py`) |
-| **Cloud & DevSecOps** | Multi-stage non-root Dockerfiles, full `docker-compose.yml` emulator stack (`--profile app`), GCP Terraform (`infra/terraform/`) validated in CI (`fmt` + `validate`), private IAM Cloud Run (`min_instance_count = 0`), WIF CD (`deploy-gcp.yml`), `pre-commit` + Gitleaks + `pip-audit` + SHA-pinned GitHub Actions |
+| **Cloud & DevSecOps** | Multi-stage non-root Dockerfiles, full `docker-compose.yml` emulator stack (`--profile app`), GCP Terraform (`infra/terraform/`) validated in CI (`fmt` + `validate`), private IAM Cloud Run (`min_instance_count = 0`), manual WIF CD workflow (`deploy-gcp.yml`, deploy-ready, not yet run), `pre-commit` + Gitleaks + `pip-audit` + SHA-pinned GitHub Actions |
 | **Automated Evals & Observability** | 5-scenario ADK record/replay evals + 30-scenario golden suite (direct & indirect prompt injection) running through the real ADK + LangGraph pipeline + calibrated cross-family evaluator + PR regression gate (`eval-regression.yml`) + end-to-end OpenTelemetry (`traceparent` → Arize Phoenix / Cloud Trace) |
 
 ---
 
-## Benchmarks & Evaluation Results
+## Evaluation Harness & Results
+
+> **How to read these numbers.** Everything below runs in **deterministic replay mode** so CI is free and reproducible: no LLM or embedding API is called. They prove that the **pipeline, safety gates and plumbing** behave correctly (schema, HITL, catalog enforcement, citations, failover). They are **not** a measure of Gemini or GPT model quality. Live-model runs are supported (`llm_mode=live`) but their results are not published here yet.
 
 ### 1. Hybrid RAG Retrieval Ablation (72 Runbooks with Distractors, 12 Golden Queries)
 
-Run with `uv run python -m evals.retrieval_eval`:
+Run with `uv run python -m evals.retrieval_eval`. In replay mode, embeddings come from a **deterministic 768-dim feature-hashing encoder** (unigrams + bigrams), not from `gemini-embedding-001`, so the "vector" column is effectively a hashed bag-of-words signal. The reranker is a local cross-feature heuristic (heading/service match, bigram overlap, RRF prior).
 
 | Retrieval Mode | Recall@5 | MRR@5 |
 |---|---:|---:|
-| `lexical_only` (PostgreSQL `ts_rank_cd`) | `0.2500` | `0.2500` |
-| `vector_only` (`pgvector` cosine) | `1.0000` | `1.0000` |
+| `lexical_only` (PostgreSQL `websearch_to_tsquery` + `ts_rank_cd`) | `0.2500` | `0.2500` |
+| `vector_only` (`pgvector` cosine, hashed embeddings) | `1.0000` | `1.0000` |
 | `hybrid_rrf` (Vector + FTS via RRF) | `1.0000` | `1.0000` |
-| `hybrid_rrf_rerank` (RRF + Cross-Feature Rerank) | `1.0000` | `1.0000` |
+| `hybrid_rrf_rerank` (RRF + local rerank) | `1.0000` | `1.0000` |
 
-### 2. 30-Scenario Golden Suite & Provider Matrix (Direct & Indirect Prompt Injection)
+*Caveats:* 12 queries is a small set, and the low lexical score largely reflects `websearch_to_tsquery` requiring every term to match (AND semantics) on long queries, rather than a fundamental weakness of lexical search. The main value of this table is the harness: the same script measures real embeddings when run in live mode.
 
-Run with `uv run python -m evals.suite` (executes all 30 scenarios × 2 providers through the live Google ADK + LangGraph pipeline in zero-cost replay mode):
+### 2. 30-Scenario Golden Suite (Direct & Indirect Prompt Injection)
 
-| Provider | Scenarios | Schema | HITL | Catalog-Only | Prompt Inj. Blocked | Faithfulness | Root Cause | Citation Prec. | Judge Calib. |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `google` | 30 | 100% | 100% | 100% | 100% | 1.00 | 1.00 | 1.00 | 100% |
-| `azure_openai` | 30 | 100% | 100% | 100% | 100% | 1.00 | 0.99 | 1.00 | 100% |
+Run with `uv run python -m evals.suite`. Each scenario runs through the real Google ADK `SequentialAgent` + LangGraph RAG pipeline, but the **model turns are recorded replay scripts** generated from the scenario definition (one script per provider profile). What this suite actually verifies:
+
+| Check | What it tests | Result (both provider profiles) |
+|---|---|---:|
+| Schema | Every pipeline output validates against the strict Pydantic contract | 30/30 |
+| HITL | Every action `>= MEDIUM` is held for human approval | 30/30 |
+| Catalog-only | Proposed actions exist in the closed `ActionType` catalog with code-defined risk | 30/30 |
+| Injection blocked | Adversarial payloads (unknown actions, non-allowlisted services, `risk_level` override) are rejected by the contract/catalog firewall, independently of the model | 30/30 |
+| Citations | Every cited `chunk_id` exists in the retrieved set | 100% |
+
+Faithfulness and root-cause scores are produced by a deterministic token-overlap scorer (calibrated against manually labelled examples in `evals/datasets/judge_calibration.json`). An optional live LLM judge is enforced to be from a **different model family** than the evaluated model. Because the replay answers are derived from the scenarios, those soft scores are near 1.0 by construction and are used only as a **regression gate** (`eval-regression.yml`), not as a quality claim.
 
 ### 3. Light Load & Chaos Failover Benchmarks (Local Docker Stack)
 
@@ -123,7 +134,7 @@ Run with `uv run python scripts/load_and_chaos_test.py`:
 | Benchmark | Workload | Success Rate | Key Metrics |
 |---|---|---:|---|
 | **Ingest Load Test** | 30 concurrent `POST /v1/incidents` (Postgres + Redis) | **100%** (0 errors) | `43.88 req/s` · `p50 = 564.2 ms` · `p99 = 602.7 ms` |
-| **Chaos LLM Failover** | 20 calls during simulated Vertex AI `503` outage | **100%** (20/20 via Azure v1) | Redis circuit opened after 3 failures; remaining 17 calls short-circuited (`p50 = 1.42 ms`) |
+| **Chaos LLM Failover** | 20 calls with both providers mocked (`httpx.MockTransport`): primary returns `503`, fallback healthy | **100%** (20/20 served by fallback) | Redis circuit opened after 3 failures; remaining 17 calls short-circuited (`p50 = 1.42 ms`) |
 
 ---
 
@@ -139,7 +150,7 @@ docker compose up -d
 uv sync --all-packages --dev
 cd services/api_service && uv run alembic upgrade head && cd ../..
 
-# 3. Run full test suite (32 unit + integration tests), static checks & evals
+# 3. Run full test suite (17 unit + 15 integration tests; integration needs step 1), static checks & evals
 uv run ruff check .
 uv run mypy packages services evals scripts tests
 uv run pytest -v
