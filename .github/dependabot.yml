@@ -5,6 +5,13 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 10
+    groups:
+      # google-adk pins opentelemetry-api/sdk to an exact upper bound, so these
+      # must move together in a single PR or the lockfile cannot resolve.
+      adk-and-opentelemetry:
+        patterns:
+          - "google-adk"
+          - "opentelemetry-*"
 
   - package-ecosystem: "github-actions"
     directory: "/"
